@@ -1,0 +1,65 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: enterprise-ai-postgres
+    environment:
+      POSTGRES_DB: enterprise_ai
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ../database/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d enterprise_ai"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  python:
+    build:
+      context: ..
+      dockerfile: docker/python.Dockerfile
+    container_name: enterprise-ai-python
+    env_file:
+      - ../python/.env
+    ports:
+      - "8000:8000"
+
+  backend:
+    build:
+      context: ..
+      dockerfile: docker/backend.Dockerfile
+    container_name: enterprise-ai-backend
+    environment:
+      PORT: 4000
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/enterprise_ai
+      JWT_SECRET: change-me-in-production
+      PYTHON_SERVICE_URL: http://python:8000
+      UPLOAD_DIR: uploads
+    ports:
+      - "4000:4000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      python:
+        condition: service_started
+    volumes:
+      - backend_uploads:/app/backend/uploads
+
+  frontend:
+    build:
+      context: ..
+      dockerfile: docker/frontend.Dockerfile
+    container_name: enterprise-ai-frontend
+    environment:
+      VITE_API_URL: http://localhost:4000/api
+    ports:
+      - "5199:5173"
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:
+  backend_uploads:
